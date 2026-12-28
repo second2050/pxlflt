@@ -10,12 +10,21 @@
       let
         pkgs = import nixpkgs { inherit system; };
         naersk-lib = pkgs.callPackage naersk { };
+        overrides = fromTOML (builtins.readFile ./rust-toolchain.toml);
       in
       {
         defaultPackage = naersk-lib.buildPackage ./.;
         devShell = with pkgs; mkShell {
-          buildInputs = [ cargo rustc rustfmt pre-commit rustPackages.clippy ];
-          RUST_SRC_PATH = rustPlatform.rustLibSrc;
+          nativeBuildInputs = [ 
+            pre-commit
+            rustup
+            rustPlatform.bindgenHook
+          ];
+          RUSTC_VERSION = overrides.toolchain.channel;
+          shellHook = ''
+            export PATH="''${CARGO_HOME:-~/.cargo}/bin":"$PATH"
+            export PATH="''${RUSTUP_HOME:-~/.rustup}/toolchains/$RUSTC_VERSION-${stdenv.hostPlatform.rust.rustcTarget}/bin":"$PATH"
+          '';
         };
       }
     );

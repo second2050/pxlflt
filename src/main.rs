@@ -1,4 +1,5 @@
-use std::{sync::Arc, thread::{sleep, sleep_ms}, time::Duration};
+#![feature(sync_unsafe_cell)]
+use std::{cell::SyncUnsafeCell, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use clap::Parser;
@@ -7,7 +8,8 @@ use rand::seq::SliceRandom;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
-    sync::Mutex,
+    sync::{Mutex, RwLock},
+    time::sleep,
 };
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None, disable_help_flag = true)]
@@ -42,7 +44,7 @@ async fn main() -> Result<()> {
     println!("♥ pxlflt~");
     let args = Args::parse();
 
-    println!("♥ setting up stream...");
+    println!("♥ acquiring screen info...");
     let addr = args.server;
     let mut conn = TcpStream::connect(&addr).await?;
     let (reader, mut writer) = conn.split();
@@ -59,7 +61,7 @@ async fn main() -> Result<()> {
     writer.shutdown().await?;
 
     // zZzZzZ
-    sleep(Duration::new(2, 500));
+    sleep(Duration::new(2, 500)).await;
 
     // apply user image size if set
     if args.w != 0 {
@@ -87,6 +89,7 @@ async fn main() -> Result<()> {
     for chunk in &chunks {
         pixel_count += chunk.len();
     }
+    let offset = Arc::new(RwLock::new((args.x, args.y)));
     println!(
         "♥ pixels that will be flood: {} of {} ({}%)",
         pixel_count,
@@ -95,6 +98,7 @@ async fn main() -> Result<()> {
     );
 
     // setup streams
+    println!("♥ setting up streams...");
     let mut sharable_streams: Vec<Arc<Mutex<TcpStream>>> = Vec::new();
     for _i in 0..10 {
         let conn = TcpStream::connect(&addr).await?;
@@ -105,22 +109,33 @@ async fn main() -> Result<()> {
 
     // flood
     println!("♥ flooding the server with hugs, kisses and a whole lot of pixels~");
-    loop {
-        let new_chunks = tokio::spawn(create_new_chunks(image.clone(), args.alpha_cutoff, 10));
-        let _result = tokio::join!(
-            flood(&chunks[0], &sharable_streams[0], args.x, args.y),
-            flood(&chunks[1], &sharable_streams[1], args.x, args.y),
-            flood(&chunks[2], &sharable_streams[2], args.x, args.y),
-            flood(&chunks[3], &sharable_streams[3], args.x, args.y),
-            flood(&chunks[4], &sharable_streams[4], args.x, args.y),
-            flood(&chunks[5], &sharable_streams[5], args.x, args.y),
-            flood(&chunks[6], &sharable_streams[6], args.x, args.y),
-            flood(&chunks[7], &sharable_streams[7], args.x, args.y),
-            flood(&chunks[8], &sharable_streams[8], args.x, args.y),
-            flood(&chunks[9], &sharable_streams[9], args.x, args.y),
-        );
-        chunks = new_chunks.await??;
-    }
+    // let result = tokio::join!(
+    //     flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)),
+    //     flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)),
+    //     flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)),
+    //     flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)),
+    //     flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)),
+    //     flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)),
+    //     flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)),
+    //     flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)),
+    //     flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)),
+    //     flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)),
+    //     offset_apply(offset),
+    // );
+    let result = tokio::select! {
+        r = flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)) => r,
+        r = flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)) => r,
+        r = flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)) => r,
+        r = flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)) => r,
+        r = flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)) => r,
+        r = flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)) => r,
+        r = flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)) => r,
+        r = flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)) => r,
+        r = flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)) => r,
+        r = flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)) => r,
+        r = offset_apply(offset) => r,
+    };
+    Ok(())
 }
 
 async fn create_new_chunks(
@@ -146,30 +161,64 @@ async fn create_new_chunks(
 async fn flood<W>(
     pixels: &Vec<(u32, u32, Rgba<u8>)>,
     sharable_writer: &Arc<Mutex<W>>,
-    offset_x: u32,
-    offset_y: u32,
-) -> Result<usize>
+    offset: Arc<RwLock<(u32, u32)>>,
+) -> Result<()>
 where
     W: AsyncWriteExt + Unpin,
 {
     let mut writer = sharable_writer.lock().await;
-    let mut count = 0;
-    for (x, y, c) in pixels {
-        // if c.0[3] != 255 { continue };
-        writer
-            .write(
-                format!(
-                    "PX {} {} {:02x}{:02x}{:02x}\n",
-                    x + offset_x,
-                    y + offset_y,
-                    c.0[0],
-                    c.0[1],
-                    c.0[2]
+    loop {
+        let (offset_x, offset_y) = offset.read().await.clone();
+        for (x, y, c) in pixels {
+            // if c.0[3] != 255 { continue };
+            writer
+                .write(
+                    format!(
+                        "PX {} {} {:02x}{:02x}{:02x}\n",
+                        x + offset_x,
+                        y + offset_y,
+                        c.0[0],
+                        c.0[1],
+                        c.0[2]
+                    )
+                    .as_bytes(),
                 )
-                .as_bytes(),
-            )
-            .await?;
-        count += 1;
+                .await?;
+        }
     }
-    Ok(count)
+}
+async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
+    // setup stdio
+    let stdin = tokio::io::stdin();
+    let mut stdin = tokio::io::BufReader::new(stdin);
+    let mut buf = String::new();
+
+    loop {
+        while let Ok(_) = stdin.read_line(&mut buf).await {
+            // parse offset
+            let Some((new_x, new_y)) = buf.trim().split_once(" ") else {
+                println!("♥ enter offset in format \"x y\" like \"960 540\"");
+                break;
+            };
+
+            // change offset
+            let mut offset = offset.write().await;
+            let new_x_as_u32 = new_x.parse::<u32>();
+            if new_x_as_u32.is_err() {
+                println!("♥ x coordinate \"{}\" not parsable as u32", new_x);
+                break;
+            }
+
+            let new_y_as_u32 = new_y.parse::<u32>();
+            if new_y_as_u32.is_err() {
+                println!("♥ y coordinate \"{}\" not parsable as u32", new_y);
+                break;
+            };
+            offset.0 = new_x_as_u32.unwrap();
+            offset.1 = new_y_as_u32.unwrap();
+            println!("♥ new offset: {}x{}", offset.0, offset.1);
+            drop(offset);
+        }
+        buf.clear();
+    }
 }
