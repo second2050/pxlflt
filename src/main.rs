@@ -109,32 +109,32 @@ async fn main() -> Result<()> {
 
     // flood
     println!("♥ flooding the server with hugs, kisses and a whole lot of pixels~");
-    // let result = tokio::join!(
-    //     flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)),
-    //     flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)),
-    //     flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)),
-    //     flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)),
-    //     flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)),
-    //     flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)),
-    //     flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)),
-    //     flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)),
-    //     flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)),
-    //     flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)),
-    //     offset_apply(offset),
-    // );
-    let result = tokio::select! {
-        r = flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)) => r,
-        r = flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)) => r,
-        r = flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)) => r,
-        r = flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)) => r,
-        r = flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)) => r,
-        r = flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)) => r,
-        r = flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)) => r,
-        r = flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)) => r,
-        r = flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)) => r,
-        r = flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)) => r,
-        r = offset_apply(offset) => r,
-    };
+    let result = tokio::join!(
+        flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)),
+        flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)),
+        flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)),
+        flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)),
+        flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)),
+        flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)),
+        flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)),
+        flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)),
+        flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)),
+        flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)),
+        offset_apply(offset),
+    );
+    // let result = tokio::select! {
+    //     r = flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)) => r,
+    //     r = flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)) => r,
+    //     r = offset_apply(offset) => r,
+    // };
     Ok(())
 }
 
