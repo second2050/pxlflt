@@ -166,25 +166,24 @@ async fn flood<W>(
 where
     W: AsyncWriteExt + Unpin,
 {
+    let mut cmd_buf = String::new();
+    for (x, y, c) in pixels {
+        let _ = std::fmt::write(
+            &mut cmd_buf,
+            format_args!(
+                "PX {} {} {:02x}{:02x}{:02x}\n",
+                x, y, c.0[0], c.0[1], c.0[2]
+            ),
+        );
+    }
+    let mut cur_offset: (u32, u32) = (0, 0);
     let mut writer = sharable_writer.lock().await;
     loop {
-        let (offset_x, offset_y) = offset.read().await.clone();
-        for (x, y, c) in pixels {
-            // if c.0[3] != 255 { continue };
-            writer
-                .write(
-                    format!(
-                        "PX {} {} {:02x}{:02x}{:02x}\n",
-                        x + offset_x,
-                        y + offset_y,
-                        c.0[0],
-                        c.0[1],
-                        c.0[2]
-                    )
-                    .as_bytes(),
-                )
-                .await?;
+        if cur_offset != *(offset.read().await) {
+            cur_offset = *(offset.read().await);
+            writer.write(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes()).await?;
         }
+        writer.write(cmd_buf.as_bytes()).await?;
     }
 }
 async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
