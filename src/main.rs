@@ -9,7 +9,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::{Mutex, RwLock},
-    time::sleep,
+    time::{sleep, timeout},
 };
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None, disable_help_flag = true)]
@@ -97,44 +97,21 @@ async fn main() -> Result<()> {
         image_size / pixel_count
     );
 
-    // setup streams
-    println!("♥ setting up streams...");
-    let mut sharable_streams: Vec<Arc<Mutex<TcpStream>>> = Vec::new();
-    for _i in 0..10 {
-        let conn = TcpStream::connect(&addr).await?;
-        let value = Arc::new(Mutex::new(conn));
-        sharable_streams.push(value);
-    }
-    println!("♥ stream amount: {}", sharable_streams.len());
-
     // flood
     println!("♥ flooding the server with hugs, kisses and a whole lot of pixels~");
     let result = tokio::join!(
-        flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)),
-        flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)),
-        flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)),
-        flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)),
-        flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)),
-        flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)),
-        flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)),
-        flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)),
-        flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)),
-        flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)),
+        flood(&chunks[0], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[1], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[2], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[3], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[4], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[5], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[6], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[7], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[8], addr.clone(), Arc::clone(&offset)),
+        flood(&chunks[9], addr.clone(), Arc::clone(&offset)),
         offset_apply(offset),
     );
-    // let result = tokio::select! {
-    //     r = flood(&chunks[0], &sharable_streams[0], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[1], &sharable_streams[1], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[2], &sharable_streams[2], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[3], &sharable_streams[3], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[4], &sharable_streams[4], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[5], &sharable_streams[5], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[6], &sharable_streams[6], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[7], &sharable_streams[7], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[8], &sharable_streams[8], Arc::clone(&offset)) => r,
-    //     r = flood(&chunks[9], &sharable_streams[9], Arc::clone(&offset)) => r,
-    //     r = offset_apply(offset) => r,
-    // };
     Ok(())
 }
 
@@ -158,14 +135,11 @@ async fn create_new_chunks(
     Ok(chunks)
 }
 
-async fn flood<W>(
+async fn flood(
     pixels: &Vec<(u32, u32, Rgba<u8>)>,
-    sharable_writer: &Arc<Mutex<W>>,
+    addr: String,
     offset: Arc<RwLock<(u32, u32)>>,
-) -> Result<()>
-where
-    W: AsyncWriteExt + Unpin,
-{
+) -> Result<()> {
     let mut cmd_buf = String::new();
     for (x, y, c) in pixels {
         let _ = std::fmt::write(
@@ -177,13 +151,31 @@ where
         );
     }
     let mut cur_offset: (u32, u32) = (0, 0);
-    let mut writer = sharable_writer.lock().await;
     loop {
-        if cur_offset != *(offset.read().await) {
-            cur_offset = *(offset.read().await);
-            writer.write(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes()).await?;
+        let mut stream = loop {
+            let timeout = timeout(Duration::new(5, 0), TcpStream::connect(&addr)).await;
+            if timeout.is_ok() {
+                let stream = timeout.unwrap();
+                if stream.is_ok() {
+                    break stream.unwrap();
+                };
+            } else {
+                println!("♥ connection timed out")
+            };
+        };
+        while stream.writable().await.is_ok() {
+            if cur_offset != *(offset.read().await) {
+                cur_offset = *(offset.read().await);
+                let stream_result = stream
+                    .write(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes())
+                    .await;
+                if stream_result.is_err() {
+                    break;
+                };
+            }
+            let _ = stream.write(cmd_buf.as_bytes()).await;
         }
-        writer.write(cmd_buf.as_bytes()).await?;
+        println!("♥ reconnecting...")
     }
 }
 async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
