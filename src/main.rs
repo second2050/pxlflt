@@ -194,11 +194,11 @@ async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
     let mut buf = String::new();
 
     loop {
-        while let Ok(_) = stdin.read_line(&mut buf).await {
+        if let Ok(_) = stdin.read_line(&mut buf).await {
             // parse offset
             let Some((new_x, new_y)) = buf.trim().split_once(" ") else {
                 println!("♥ enter offset in format \"x y\" like \"960 540\"");
-                break;
+                continue;
             };
 
             // change offset
@@ -206,13 +206,13 @@ async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
             let new_x_as_u32 = new_x.parse::<u32>();
             if new_x_as_u32.is_err() {
                 println!("♥ x coordinate \"{}\" not parsable as u32", new_x);
-                break;
+                continue;
             }
 
             let new_y_as_u32 = new_y.parse::<u32>();
             if new_y_as_u32.is_err() {
                 println!("♥ y coordinate \"{}\" not parsable as u32", new_y);
-                break;
+                continue;
             };
             offset.0 = new_x_as_u32.unwrap();
             offset.1 = new_y_as_u32.unwrap();
