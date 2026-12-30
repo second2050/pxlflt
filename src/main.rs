@@ -1,5 +1,4 @@
-#![feature(sync_unsafe_cell)]
-use std::{cell::SyncUnsafeCell, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use clap::Parser;
@@ -8,8 +7,7 @@ use rand::seq::SliceRandom;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
-    sync::{Mutex, RwLock},
-    task::JoinSet,
+    sync::RwLock,
     time::{sleep, timeout},
 };
 #[derive(Parser, Debug)]
@@ -87,7 +85,7 @@ async fn main() -> Result<()> {
     let image = image.resize_to_fill(width, height, image::imageops::FilterType::Triangle);
     let image = Arc::new(image);
     println!("♥ image resized size: {}×{}", image.width(), image.height());
-    let mut chunks =
+    let chunks =
         create_new_chunks(image.clone(), args.alpha_cutoff, args.jobs as usize).await?;
     let mut pixel_count = 0;
     let image_size: usize = (image.width() * image.height()).try_into()?;
@@ -107,11 +105,11 @@ async fn main() -> Result<()> {
     let mut jobs = Vec::new();
     for i in 0..args.jobs {
         jobs.push(tokio::spawn(
-            (flood(
+            flood(
                 (chunks[i as usize]).clone(),
                 addr.clone(),
                 Arc::clone(&offset),
-            )),
+            ),
         ));
     }
     jobs.push(tokio::spawn(offset_apply(offset)));
