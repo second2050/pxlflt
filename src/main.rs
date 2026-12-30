@@ -183,14 +183,13 @@ async fn flood(
             if cur_offset != *(offset.read().await) {
                 cur_offset = *(offset.read().await);
                 let stream_result = stream
-                    .write(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes())
+                    .write_all(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes())
                     .await;
-                match stream_result {
-                    Ok(bytes) => println!("♥ wrote {} bytes", bytes),
-                    Err(e) => eprintln!("† offset application failed: {}", e),
+                if let Err(e) = stream_result {
+                    eprintln!("† offset application failed: {}", e);
                 }
             }
-            let _ = stream.write(cmd_buf.as_bytes()).await;
+            let _ = stream.write_all(cmd_buf.as_bytes()).await;
         }
         println!("♥ reconnecting...")
     }
