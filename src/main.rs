@@ -179,9 +179,10 @@ async fn flood(
                 let stream_result = stream
                     .write(format!("OFFSET {} {}\n", cur_offset.0, cur_offset.1).as_bytes())
                     .await;
-                if stream_result.is_err() {
-                    break;
-                };
+                match stream_result {
+                    Ok(bytes) => println!("♥ wrote {} bytes", bytes),
+                    Err(e) => eprintln!("† offset application failed: {}", e),
+                }
             }
             let _ = stream.write(cmd_buf.as_bytes()).await;
         }
