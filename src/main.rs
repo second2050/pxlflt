@@ -65,14 +65,6 @@ async fn main() -> Result<()> {
     // zZzZzZ
     sleep(Duration::new(2, 500)).await;
 
-    // apply user image size if set
-    if args.w != 0 {
-        width = args.w
-    };
-    if args.h != 0 {
-        height = args.h
-    };
-
     // load image
     let image = ImageReader::open(args.image)?
         .with_guessed_format()?
@@ -82,6 +74,21 @@ async fn main() -> Result<()> {
         image.width(),
         image.height()
     );
+
+    // apply user image size if set
+    if args.w != 0 {
+        width = args.w;
+        if args.h == 0 {
+            height = image.height() / image.width() * width;
+        }
+    };
+    if args.h != 0 {
+        height = args.h;
+        if args.w == 0 {
+            width = image.width() / image.height() * height;
+        }
+    };
+
     let image = image.resize_to_fill(width, height, image::imageops::FilterType::Triangle);
     let image = Arc::new(image);
     println!("♥ image resized size: {}×{}", image.width(), image.height());
@@ -171,14 +178,6 @@ async fn flood(
                 },
                 Err(_) => eprintln!("† connection timed out, retrying...")
             }
-            // if timeout.is_ok() {
-            //     let stream = timeout.unwrap();
-            //     if stream.is_ok() {
-            //         break stream.unwrap();
-            //     };
-            // } else {
-            //     println!("♥ connection timed out")
-            // };
         };
         while stream.writable().await.is_ok() {
             if cur_offset != *(offset.read().await) {
