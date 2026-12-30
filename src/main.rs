@@ -9,6 +9,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::{Mutex, RwLock},
+    task::JoinSet,
     time::{sleep, timeout},
 };
 #[derive(Parser, Debug)]
@@ -37,6 +38,9 @@ struct Args {
 
     #[arg(short, default_value = "0")]
     h: u32,
+
+    #[arg(short, default_value = "1")]
+    jobs: u32,
 }
 
 #[tokio::main]
@@ -80,10 +84,11 @@ async fn main() -> Result<()> {
         image.width(),
         image.height()
     );
-    let image = image.resize_to_fill(width, height, image::imageops::FilterType::Nearest);
+    let image = image.resize_to_fill(width, height, image::imageops::FilterType::Triangle);
     let image = Arc::new(image);
     println!("♥ image resized size: {}×{}", image.width(), image.height());
-    let mut chunks = create_new_chunks(image.clone(), args.alpha_cutoff, 10).await?;
+    let mut chunks =
+        create_new_chunks(image.clone(), args.alpha_cutoff, args.jobs as usize).await?;
     let mut pixel_count = 0;
     let image_size: usize = (image.width() * image.height()).try_into()?;
     for chunk in &chunks {
@@ -99,19 +104,23 @@ async fn main() -> Result<()> {
 
     // flood
     println!("♥ flooding the server with hugs, kisses and a whole lot of pixels~");
-    let result = tokio::join!(
-        flood(&chunks[0], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[1], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[2], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[3], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[4], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[5], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[6], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[7], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[8], addr.clone(), Arc::clone(&offset)),
-        flood(&chunks[9], addr.clone(), Arc::clone(&offset)),
-        offset_apply(offset),
-    );
+    let mut jobs = Vec::new();
+    for i in 0..args.jobs {
+        jobs.push(tokio::spawn(
+            (flood(
+                (chunks[i as usize]).clone(),
+                addr.clone(),
+                Arc::clone(&offset),
+            )),
+        ));
+    }
+    jobs.push(tokio::spawn(offset_apply(offset)));
+    for job in jobs {
+        match job.await {
+            Ok(_) => println!("♥ task exited"),
+            Err(e) => eprintln!("† task died: {}", e),
+        }
+    }
     Ok(())
 }
 
@@ -136,7 +145,7 @@ async fn create_new_chunks(
 }
 
 async fn flood(
-    pixels: &Vec<(u32, u32, Rgba<u8>)>,
+    pixels: Vec<(u32, u32, Rgba<u8>)>,
     addr: String,
     offset: Arc<RwLock<(u32, u32)>>,
 ) -> Result<()> {
@@ -152,6 +161,7 @@ async fn flood(
     }
     let mut cur_offset: (u32, u32) = (0, 0);
     loop {
+        println!("♥ flood started.");
         let mut stream = loop {
             let timeout = timeout(Duration::new(5, 0), TcpStream::connect(&addr)).await;
             if timeout.is_ok() {
@@ -178,6 +188,7 @@ async fn flood(
         println!("♥ reconnecting...")
     }
 }
+
 async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
     // setup stdio
     let stdin = tokio::io::stdin();
