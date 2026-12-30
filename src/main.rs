@@ -53,7 +53,7 @@ async fn main() -> Result<()> {
     let mut buf_reader = BufReader::new(reader);
 
     // get screen size
-    writer.write("SIZE\n".as_bytes()).await?;
+    let _ = writer.write("SIZE\n".as_bytes()).await?;
     let mut buf = String::new();
     buf_reader.read_line(&mut buf).await?; // reply is ~"SIZE XXXX YYYY"
     let (width_str, height_str) = buf.split_once(" ").unwrap().1.split_once(" ").unwrap();
@@ -162,14 +162,23 @@ async fn flood(
         println!("♥ flood started.");
         let mut stream = loop {
             let timeout = timeout(Duration::new(5, 0), TcpStream::connect(&addr)).await;
-            if timeout.is_ok() {
-                let stream = timeout.unwrap();
-                if stream.is_ok() {
-                    break stream.unwrap();
-                };
-            } else {
-                println!("♥ connection timed out")
-            };
+            match timeout {
+                Ok(stream) => {
+                    match stream {
+                        Ok(stream) => break stream,
+                        Err(_) => eprintln!("† connection failed, retrying...")
+                    }
+                },
+                Err(_) => eprintln!("† connection timed out, retrying...")
+            }
+            // if timeout.is_ok() {
+            //     let stream = timeout.unwrap();
+            //     if stream.is_ok() {
+            //         break stream.unwrap();
+            //     };
+            // } else {
+            //     println!("♥ connection timed out")
+            // };
         };
         while stream.writable().await.is_ok() {
             if cur_offset != *(offset.read().await) {
@@ -195,7 +204,7 @@ async fn offset_apply(offset: Arc<RwLock<(u32, u32)>>) -> Result<()> {
     let mut buf = String::new();
 
     loop {
-        if let Ok(_) = stdin.read_line(&mut buf).await {
+        if stdin.read_line(&mut buf).await.is_ok() {
             // parse offset
             let Some((new_x, new_y)) = buf.trim().split_once(" ") else {
                 println!("♥ enter offset in format \"x y\" like \"960 540\"");
